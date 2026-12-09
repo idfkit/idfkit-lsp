@@ -157,6 +157,34 @@ class TestAnnotations:
         bindings = IdfKitAnalyzer().analyze(src)
         assert bindings["doc"].is_document
 
+    def test_annotated_any_version_document(self) -> None:
+        src = "from idfkit.document import AnyIDFDocument\ndoc: AnyIDFDocument\n"
+        bindings = IdfKitAnalyzer().analyze(src)
+        assert bindings["doc"].is_document
+
+    def test_annotated_versioned_document(self) -> None:
+        import idfkit.versioned
+
+        name = next(n for n in dir(idfkit.versioned) if n.startswith("IDFDocumentV"))
+        src = f"from idfkit.versioned import {name}\ndef f(doc: {name}):\n    z = doc['Zone']\n"
+        bindings = IdfKitAnalyzer().analyze(src)
+        assert bindings["z"] == InferredType(IdfKitType.COLLECTION, "Zone")
+
+    def test_annotated_union_of_versioned_documents(self) -> None:
+        import idfkit.versioned
+
+        name = next(n for n in dir(idfkit.versioned) if n.startswith("IDFDocumentSince"))
+        src = f"from idfkit.versioned import {name}\ndef f(doc: {name}):\n    z = doc['Zone']\n"
+        bindings = IdfKitAnalyzer().analyze(src)
+        assert bindings["z"] == InferredType(IdfKitType.COLLECTION, "Zone")
+
+    def test_parse_idf_is_a_factory(self) -> None:
+        # Its schema parameter is typed with a name imported only for type checkers, which once
+        # hid a return annotation that resolves on its own.
+        src = 'from idfkit import parse_idf\ndoc = parse_idf("m.idf")\n'
+        bindings = IdfKitAnalyzer().analyze(src)
+        assert bindings["doc"].is_document
+
     def test_annotated_object(self) -> None:
         src = "from idfkit import IDFObject\nobj: IDFObject\n"
         bindings = IdfKitAnalyzer().analyze(src)
