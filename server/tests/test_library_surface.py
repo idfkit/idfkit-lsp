@@ -72,10 +72,26 @@ class TestDerivation:
             for name, obj in public_members().items()
             if callable(obj) and not inspect.isclass(obj) and not inspect.ismodule(obj)
             for returned in [library_surface._resolve_return(obj)]
-            if returned is not None and library_surface._unwrap(returned) is document_type
+            if returned is not None and library_surface._is_document(returned, document_type)
         }
         assert expected
         assert expected <= surface.document_factories
+
+    def test_finds_a_factory_typed_only_in_its_overloads(self, surface: LibrarySurface) -> None:
+        # From idfkit 1.3.0 an implementation may be annotated ``-> object`` and state its real
+        # return only in ``@overload`` declarations. Read from the library which ones those are.
+        document_type = library_surface._document_type(public_members())
+        assert document_type is not None
+        overloaded = {
+            name
+            for name, obj in public_members().items()
+            if callable(obj) and not inspect.isclass(obj) and not inspect.ismodule(obj)
+            if library_surface._resolve_return(obj) is object
+            for returned in [library_surface._overload_return(obj)]
+            if returned is not None and issubclass(returned, document_type)
+        }
+        assert overloaded, "no factory is typed only in overloads; this route is untested"
+        assert overloaded <= surface.document_factories
 
     def test_finds_an_entry_point_that_carries_a_document_in_a_result(
         self, surface: LibrarySurface
@@ -89,7 +105,7 @@ class TestDerivation:
         )
         for name, attributes in surface.document_carriers.items():
             returned = _returned_type(name)
-            assert library_surface._unwrap(returned) is not document_type
+            assert not library_surface._is_document(returned, document_type)
             assert attributes == library_surface._document_attributes(returned, document_type)
 
     def test_a_carrier_is_never_also_a_factory(self, surface: LibrarySurface) -> None:
@@ -112,9 +128,32 @@ class TestDerivation:
         assert set(surface.type_names.values()) == containers
 
     def test_type_names_are_the_library_s_own_classes(self, surface: LibrarySurface) -> None:
+        # A name is public on the package or, for a document type, on the module that publishes
+        # one stand-in per release (idfkit.versioned, from 1.3.0).
+        import idfkit.versioned
+
+        document_type = library_surface._document_type(public_members())
+        assert document_type is not None
         for name in surface.type_names:
-            assert inspect.isclass(getattr(idfkit, name))
-            assert getattr(idfkit, name).__name__ == name
+            if hasattr(idfkit, name):
+                assert inspect.isclass(getattr(idfkit, name))
+                assert getattr(idfkit, name).__name__ == name
+            else:
+                # The latest release's name is an alias of the document type itself.
+                published = getattr(idfkit.versioned, name)
+                assert inspect.isclass(published)
+                assert issubclass(published, document_type)
+
+    def test_every_document_stand_in_is_a_document(self, surface: LibrarySurface) -> None:
+        # Each class the library derives from the document type may appear in an annotation.
+        document_type = library_surface._document_type(public_members())
+        assert document_type is not None
+        derived = {
+            name
+            for name, kind in surface.type_names.items()
+            if kind is IdfKitType.DOCUMENT and name != document_type.__name__
+        }
+        assert derived, "the library derives no document type; this route is untested"
 
     def test_document_kind_is_what_the_factories_return(self, surface: LibrarySurface) -> None:
         document_type = library_surface._document_type(public_members())
@@ -163,8 +202,11 @@ class TestUnwrapping:
         assert document_type is not None
         subscripted = [
             returned
-            for name in surface.document_factories
+            for name in [*surface.document_factories, *surface.document_carriers]
             for returned in [_returned_type(name)]
-            if typing.get_args(returned) and library_surface._unwrap(returned) is document_type
+            if typing.get_args(returned)
         ]
-        assert subscripted, "the document type is no longer generic; this route is untested"
+        assert subscripted, "no entry point returns a generic type; this route is untested"
+        parameters = getattr(document_type, "__parameters__", ())
+        assert parameters, "the document type is no longer generic; this route is untested"
+        assert library_surface._unwrap(document_type[parameters]) is document_type

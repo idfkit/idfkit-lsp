@@ -18,8 +18,10 @@ rather than falling back on a table that was wrong the day it was written.
 
 from __future__ import annotations
 
+import ast
 import inspect
 import logging
+import sys
 import typing
 from dataclasses import dataclass
 from functools import lru_cache
@@ -138,9 +140,78 @@ def _returns(members: Mapping[str, Any]) -> dict[str, Any]:
     resolved: dict[str, Any] = {}
     for name, obj in _callables(members):
         returned = _resolve_return(obj)
+        if returned is None or returned is object:
+            # A bare ``object`` says nothing: the library states the type in its overloads.
+            returned = _overload_return(obj)
         if returned is not None:
             resolved[name] = returned
     return resolved
+
+
+def _overload_returns(func: Any) -> list[Any]:
+    """The classes *func*'s ``@overload`` declarations return, each reduced to its origin.
+
+    idfkit (from 1.3.0) annotates some implementations ``-> object`` and states the real return
+    in overloads. ``typing.get_overloads`` exists only from Python 3.11, and the overloads'
+    annotations name ``Literal``, which the library unbinds after assembly, so neither the
+    registry nor ``get_type_hints`` serves here. The overloads are read from the defining
+    module's source instead, and each return annotation is reduced to the name it subscripts and
+    looked up in the function's own namespace. One that does not resolve, such as a type variable
+    bound only for type checkers, is skipped.
+    """
+    module = sys.modules.get(getattr(func, "__module__", "") or "")
+    name = getattr(func, "__name__", None)
+    namespace = getattr(func, "__globals__", None)
+    if module is None or name is None or namespace is None:
+        return []
+    try:
+        tree = ast.parse(inspect.getsource(module))
+    except Exception:
+        log.debug("library_surface: source unavailable for %r", module, exc_info=True)
+        return []
+
+    returns: list[Any] = []
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef) or node.name != name or node.returns is None:
+            continue
+        if not any(_is_overload(decorator) for decorator in node.decorator_list):
+            continue
+        expression = node.returns
+        if isinstance(expression, ast.Constant) and isinstance(expression.value, str):
+            expression = ast.parse(expression.value, mode="eval").body
+        if isinstance(expression, ast.Subscript):
+            expression = expression.value
+        if not isinstance(expression, (ast.Name, ast.Attribute)):
+            continue
+        try:
+            resolved = eval(ast.unparse(expression), dict(namespace))
+        except Exception:
+            continue
+        if inspect.isclass(resolved):
+            returns.append(resolved)
+    return returns
+
+
+def _is_overload(decorator: ast.expr) -> bool:
+    """Whether a decorator is ``overload`` or ``typing.overload``."""
+    if isinstance(decorator, ast.Name):
+        return decorator.id == "overload"
+    return isinstance(decorator, ast.Attribute) and decorator.attr == "overload"
+
+
+def _overload_return(func: Any) -> Any | None:
+    """The one class every resolvable overload of *func* returns or derives from, if any.
+
+    The most derived common base of the overloads' returns, so that ``IDFDocument[...]`` from
+    every overload reads as ``IDFDocument``. None when the overloads share nothing but ``object``.
+    """
+    returns = _overload_returns(func)
+    if not returns:
+        return None
+    for candidate in returns[0].__mro__:
+        if candidate is not object and all(issubclass(r, candidate) for r in returns):
+            return candidate
+    return None
 
 
 def _document_type(returns: Mapping[str, Any]) -> type | None:
@@ -159,8 +230,35 @@ def _document_type(returns: Mapping[str, Any]) -> type | None:
             continue
         if _resolved_class(candidate, _OBJECT_ROUTE) is None:
             continue
-        return candidate
+        return _root_document_type(candidate)
     return None
+
+
+def _behaves_like_a_document(candidate: type) -> bool:
+    collection = _resolved_class(candidate, _COLLECTION_ROUTE)
+    if collection is None or collection is candidate:
+        return False
+    return _resolved_class(candidate, _OBJECT_ROUTE) is not None
+
+
+def _root_document_type(candidate: type) -> type:
+    """The most general base of *candidate* that still behaves like a document.
+
+    From idfkit 1.3.0 a loader returns a stand-in such as ``AnyIDFDocument``, a subclass of the
+    class every document is at run time. Anchoring on the base is what lets every factory, and
+    every version's stand-in, be recognised by subclassing rather than by name.
+    """
+    root = candidate
+    for base in candidate.__mro__[1:]:
+        if base is not object and _behaves_like_a_document(base):
+            root = base
+    return root
+
+
+def _is_document(returned: Any, document_type: type) -> bool:
+    """Whether *returned*, reduced to its origin, is the document type or derives from it."""
+    candidate = _unwrap(returned)
+    return inspect.isclass(candidate) and issubclass(candidate, document_type)
 
 
 def _document_attributes(returned: Any, document_type: type) -> frozenset[str]:
@@ -181,13 +279,24 @@ def _document_attributes(returned: Any, document_type: type) -> frozenset[str]:
         # An unresolvable result type simply carries nothing.
         log.debug("library_surface: get_type_hints failed for %r", container, exc_info=True)
         return frozenset()
-    return frozenset(name for name, field in fields.items() if _unwrap(field) is document_type)
+    # A generic result, ``ParseResult[AnyIDFDocument]``, holds its document in a type variable:
+    # read each field through the arguments the return annotation supplied.
+    parameters = getattr(container, "__parameters__", ())
+    if not isinstance(parameters, tuple):
+        # A builtin generic such as ``list`` holds no document in a field.
+        parameters = ()
+    arguments = dict(zip(parameters, typing.get_args(returned), strict=False))
+    return frozenset(
+        name
+        for name, field in fields.items()
+        if _is_document(arguments.get(field, field), document_type)
+    )
 
 
 def _document_factories(returns: Mapping[str, Any], document_type: type) -> frozenset[str]:
     """Callables that return the document itself, which is the only kind that binds directly."""
     return frozenset(
-        name for name, returned in returns.items() if _unwrap(returned) is document_type
+        name for name, returned in returns.items() if _is_document(returned, document_type)
     )
 
 
@@ -198,7 +307,7 @@ def _document_carriers(
     carriers = {
         name: attributes
         for name, returned in returns.items()
-        if _unwrap(returned) is not document_type
+        if not _is_document(returned, document_type)
         and (attributes := _document_attributes(returned, document_type))
     }
     return MappingProxyType(carriers)
@@ -223,13 +332,27 @@ def _type_names(document_type: type) -> Mapping[str, IdfKitType]:
     if object_type is None:
         return MappingProxyType({})
 
-    return MappingProxyType(
-        {
-            document_type.__name__: IdfKitType.DOCUMENT,
-            collection_type.__name__: IdfKitType.COLLECTION,
-            object_type.__name__: IdfKitType.OBJECT,
-        }
-    )
+    names = {name: IdfKitType.DOCUMENT for name in _document_type_names(document_type)}
+    names[collection_type.__name__] = IdfKitType.COLLECTION
+    names[object_type.__name__] = IdfKitType.OBJECT
+    return MappingProxyType(names)
+
+
+def _document_type_names(document_type: type) -> set[str]:
+    """The document type's name and those of every class the library derives from it.
+
+    From idfkit 1.3.0 that is ``AnyIDFDocument`` and one stand-in per release, such as
+    ``IDFDocumentV24_1``, any of which a user may write in an annotation. Read from the class
+    hierarchy, so a release that adds one is recognised with nobody editing this server.
+    """
+    names = {document_type.__name__}
+    pending = list(document_type.__subclasses__())
+    while pending:
+        subclass = pending.pop()
+        if subclass.__module__.split(".")[0] == document_type.__module__.split(".")[0]:
+            names.add(subclass.__name__)
+            pending.extend(subclass.__subclasses__())
+    return names
 
 
 def derive_surface(members: Mapping[str, Any]) -> LibrarySurface:

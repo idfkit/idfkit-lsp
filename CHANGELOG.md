@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The source server depends on `idfkit` 1.3.0 (previously 1.2.0) (#58).
+- Annotations naming one of idfkit 1.3.0's document types, `AnyIDFDocument` or a release's
+  stand-in such as `IDFDocumentV24_1`, now infer a document. The names are read from the
+  library's class hierarchy, not written here.
+
 ### Fixed
+
+- Completion, hover and signature help stopped recognising documents under idfkit 1.3.0. The
+  loaders now return `AnyIDFDocument`, a subclass of `IDFDocument`; `new_document` states its type
+  only in `@overload` declarations; and `ParseResult` holds its document in a type variable. The
+  derived surface now anchors on the root document class, reads overloads from the library's
+  source, and reads a generic result's fields through its arguments.
 
 - Publishing a release now offers its idfkit level to the consumers that deliver this server
   (idfkit-plugin): `release.yml` calls `notify-dependents.yml` after the PyPI job, as idfkit-mcp's
