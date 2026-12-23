@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Changed
 
 - The source server depends on `idfkit` 1.3.0 (previously 1.2.0) (#58). Its loaders return
@@ -15,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server now anchors on the root document class, reads overloads from the library's source and
   stubs, and reads a generic result's fields through its arguments, so it recognises the same
   documents it did at 1.2.0.
+- The source server depends on `idfkit` 1.4.1 (previously 1.3.0) (#61). The release adds
+  `doc.remove(obj)`, makes `doc.add(obj)` raise `TypeError` when given an existing `IDFObject`, and
+  changes how `CORE_PERIMETER` zoning splits L-, U-, H- and T-shaped footprints. None of this changes
+  the callables that return a document or the document type names, so the source server recognises
+  the same documents it did at 1.3.0, and needed no change of its own.
 - Annotations naming one of idfkit 1.3.0's document types now infer a document: `AnyIDFDocument`
   and its alias `IDFDocumentAllVersions`, a release's stand-in such as `IDFDocumentV24_1`, and a
   union of them such as `IDFDocumentSince24_1`. The names are read from the library, not written
@@ -202,7 +209,8 @@ The first release, published on GitHub with a VS Code extension.
   subscripts, method calls and loops.
 - An "Open Documentation" command in the VS Code extension.
 
-[unreleased]: https://github.com/idfkit/idfkit-lsp/compare/v0.5.0...HEAD
+[unreleased]: https://github.com/idfkit/idfkit-lsp/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/idfkit/idfkit-lsp/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/idfkit/idfkit-lsp/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/idfkit/idfkit-lsp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/idfkit/idfkit-lsp/compare/v0.3.0...v0.4.0

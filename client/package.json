@@ -1,6 +1,6 @@
 {
     "name": "idfkit-lsp-client",
-    "version": "0.5.1",
+    "version": "0.6.0",
     "main": "./dist/extension.js",
     "scripts": {
         "build": "tsc -p .",
