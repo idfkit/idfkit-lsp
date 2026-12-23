@@ -1,6 +1,6 @@
 {
   "name": "@idfkit/language-server",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Language server for EnergyPlus model text. Translates the idfkit language service into the Language Server Protocol.",
   "license": "MIT",
   "repository": {

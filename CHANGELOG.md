@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Changed
 
 - The source server depends on `idfkit` 1.3.0 (previously 1.2.0) (#58). Its loaders return
@@ -207,7 +209,8 @@ The first release, published on GitHub with a VS Code extension.
   subscripts, method calls and loops.
 - An "Open Documentation" command in the VS Code extension.
 
-[unreleased]: https://github.com/idfkit/idfkit-lsp/compare/v0.5.0...HEAD
+[unreleased]: https://github.com/idfkit/idfkit-lsp/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/idfkit/idfkit-lsp/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/idfkit/idfkit-lsp/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/idfkit/idfkit-lsp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/idfkit/idfkit-lsp/compare/v0.3.0...v0.4.0
