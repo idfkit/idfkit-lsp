@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server now anchors on the root document class, reads overloads from the library's source and
   stubs, and reads a generic result's fields through its arguments, so it recognises the same
   documents it did at 1.2.0.
+- The source server depends on `idfkit` 1.4.1 (previously 1.3.0) (#61). The release adds
+  `doc.remove(obj)`, makes `doc.add(obj)` raise `TypeError` when given an existing `IDFObject`, and
+  changes how `CORE_PERIMETER` zoning splits L-, U-, H- and T-shaped footprints. None of this changes
+  the callables that return a document or the document type names, so the source server recognises
+  the same documents it did at 1.3.0, and needed no change of its own.
 - Annotations naming one of idfkit 1.3.0's document types now infer a document: `AnyIDFDocument`
   and its alias `IDFDocumentAllVersions`, a release's stand-in such as `IDFDocumentV24_1`, and a
   union of them such as `IDFDocumentSince24_1`. The names are read from the library, not written
